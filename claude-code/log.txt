@@ -1,0 +1,476 @@
+> Got this error, how do I fix it: thread 'main' (119475) panicked at /home/jon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rust-bert-0.23.0/src/models/distilbert/embeddings.rs:145:36:
+index out of bounds: the len is 1 but the index is 1
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/ed61e7d7e242494fb7057f2657300d9e77bb4fcb/library/std/src/panicking.rs:698:5
+   1: core::panicking::panic_fmt
+             at /rustc/ed61e7d7e242494fb7057f2657300d9e77bb4fcb/library/core/src/panicking.rs:75:14
+   2: core::panicking::panic_bounds_check
+             at /rustc/ed61e7d7e242494fb7057f2657300d9e77bb4fcb/library/core/src/panicking.rs:271:5
+   3: <usize as core::slice::index::SliceIndex<[T]>>::index
+             at /home/jon/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:267:10
+   4: core::slice::index::<impl core::ops::index::Index<I> for [T]>::index
+             at /home/jon/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:18:15
+   5: <alloc::vec::Vec<T,A> as core::ops::index::Index<I>>::index
+             at /home/jon/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs:3621:9
+   6: rust_bert::models::distilbert::embeddings::DistilBertEmbedding::forward_t
+             at /home/jon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rust-bert-0.23.0/src/models/distilbert/embeddings.rs:145:36
+   7: rust_bert::models::distilbert::distilbert_model::DistilBertModel::forward_t
+             at /home/jon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rust-bert-0.23.0/src/models/distilbert/distilbert_model.rs:250:48
+   8: eas_final::story_parser::attention::get_attention_vector::{{closure}}
+             at ./src/story_parser/attention.rs:17:14
+   9: tch::wrappers::tensor::no_grad
+             at /home/jon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tch-0.17.0/src/wrappers/tensor.rs:816:18
+  10: eas_final::story_parser::attention::get_attention_vector
+             at ./src/story_parser/attention.rs:15:24
+  11: eas_final::story_parser::StoryParser::find_word_context_vectors
+             at ./src/story_parser.rs:58:31
+  12: eas_final::main
+             at ./src/main.rs:8:33
+  13: core::ops::function::FnOnce::call_once
+             at /home/jon/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace. 
+
+● I'll help you fix this index out of bounds error. The panic is occurring in the rust-bert library's DistilBERT embeddings at line 145, but the issue is likely in how you're calling it from your code. Let me examine the relevant
+  files to understand what's happening.
+
+● Read(src/story_parser/attention.rs)
+  ⎿  Read 23 lines
+
+● Read(src/story_parser.rs)
+  ⎿  Read 66 lines
+
+● Read(src/main.rs)
+  ⎿  Read 12 lines
+
+● I found the issue! The problem is in src/story_parser/attention.rs:13. You're passing a 1D tensor to the DistilBERT model, but it expects a 2D tensor with shape [batch_size, sequence_length].
+
+  The error "the len is 1 but the index is 1" means the model is trying to access batch[1] when the batch dimension only has size 1 (so valid indices are only 0).
+
+  Here's the fix:
+
+● Update(src/story_parser/attention.rs)
+  ⎿  Updated src/story_parser/attention.rs with 3 additions and 1 removal                       
+       10        let config = DistilBertConfig::from_file(config_path);
+       11        let distilbert_model = DistilBertModel::new(&p.root() / "distilbert", &config);
+       12    
+       13 -      let input_tensor: Tensor = Tensor::from_slice(&token_ids).to(device);
+       13 +      let input_tensor: Tensor = Tensor::from_slice(&token_ids)
+       14 +          .reshape(&[1, token_ids.len() as i64])
+       15 +          .to(device);
+       16        
+       17        let model_output = no_grad(|| {
+       18            distilbert_model
+
+● Perfect! The fix is applied. The issue was that you were passing a 1D tensor [seq_len] to the model, but DistilBERT expects a 2D tensor with shape [batch_size, seq_len]. By adding .reshape(&[1, token_ids.len() as i64]), we're now
+  properly formatting the input as a batch of size 1.
+
+  The error occurred because the embedding layer was trying to access position embeddings based on a batch dimension that didn't exist in your input tensor.
+
+  Try running your program again - it should now work correctly!
+
+> Okay i fixed everything, but I feel like there is some bug, it's not really working as I expected on picking up the meaning of words in context, see this: Story #104: score -> -10.312132198782127, base text -> a cultural symbol. she
+ took another bite of her apple, savoring the sweet - tart flavor
+Story #104: score -> -5.653893362391255, base text -> apple as she scrolled through her phone. her apple iphone buzzed with a notification from the apple store —
+Story #104: score -> -5.486192022664796, base text -> flavor, and returned to writing. sometimes the simplest apple was the best one of all.
+Story #40: score -> -5.211985019409012, base text -> of a mirror. a branch of flowering crab - apple reached through a window from the courtyard outside. cushions
+Story #104: score -> -4.678504366091573, base text -> grandmother's orchard, biting into a crisp red apple as she scrolled through her phone. her apple
+Story #104: score -> -3.9992548235253316, base text -> or thing. her literature professor had analyzed the symbolic apple in snow white — poison wrapped in beauty. yesterday
+Story #104: score -> -1.5599301641068537, base text -> . her apple iphone buzzed with a notification from the apple store — her new macbook had arrived. "
+Story #104: score -> 0.7660206283437696, base text -> about how different this apple orchard was from the gleaming apple headquarters in cupertino she'd visited last
+Story #104: score -> 1.519737745899042, base text -> sparked the trojan war. shakespeare had written about the apple of one's eye, that cherished person
+Story #104: score -> 1.5971828381479989, base text -> her research, she'd discovered references to the apple of discord from greek mythology and how it sparked
+Story #104: score -> 1.882663651083416, base text -> sarah sat beneath the apple tree in her grandmother's orchard, biting into
+Story #104: score -> 3.660628839298923, base text -> and happy, reminding sarah of simpler times when an apple was just fruit, not a trillion - dollar company
+Story #104: score -> 3.9901896844645623, base text -> her thesis explored how new york became " the big apple, " a nickname that puzzled tourists and locals alike
+Story #104: score -> 4.127079735110902, base text -> — her new macbook had arrived. " an apple a day keeps the doctor away, " her grandmother
+Story #104: score -> 5.230891222230222, base text -> ' d watched her niece play a game on the apple tv, bobbing for apples at a virtual halloween
+Story #104: score -> 6.757944121794777, base text -> , " her grandmother always said, offering sarah another apple from her basket. sarah smiled, thinking about how
+Story #104: score -> 7.3695534905973545, base text -> basket. sarah smiled, thinking about how different this apple orchard was from the gleaming apple headquarters in cupert 
+
+● I can see the issue - you're using cosine similarity or some distance metric, but the model outputs aren't being used correctly. Looking at your results, the scores suggest you're comparing raw hidden states, but these need proper
+  processing to capture semantic meaning.
+
+  Let me examine your code to see how you're computing these scores:
+
+● Search(pattern: "**/*.rs")
+  ⎿  Found 12 files (ctrl+o to expand)
+
+● Read(src/main.rs)
+  ⎿  Read 22 lines
+
+● Read(src/similarity.rs)
+  ⎿  Read 39 lines
+
+● Read(src/story_parser.rs)
+  ⎿  Read 73 lines
+
+● Read(src/similarity/pca.rs)
+  ⎿  Read 117 lines
+
+● Read(src/story_parser/story.rs)
+  ⎿  Read 39 lines
+
+● I see several issues with your approach:
+
+  Problems I've Identified:
+
+  1. PCA on raw embeddings is not meaningful for similarity: You're projecting 768-dimensional DistilBERT embeddings onto a single principal component. This captures variance, not semantic similarity. The first PC just shows which
+  embeddings differ most from the mean - it doesn't group similar meanings together.
+  2. You should use cosine similarity instead: To cluster word usages by meaning, you need to compare each embedding to a reference or compute pairwise similarities.
+  3. The "attention vector" name is misleading: You're extracting the hidden state for the target token, not attention weights. This is fine for getting contextualized embeddings, but the naming is confusing.
+
+  Here's what I recommend:
+
+  Option 1: Cosine Similarity to Mean (Simple)
+  Compare each context vector to the mean of all context vectors. Similar contexts will score higher.
+
+  Option 2: Clustering (Better)
+  Use k-means or hierarchical clustering to group similar usages.
+
+  Option 3: Compare to prototypes (Most interpretable)
+  Manually create or automatically extract prototype examples for each meaning, then compare all instances to these prototypes.
+
+  Which approach would you prefer? Or would you like me to implement Option 1 as a quick fix to get more meaningful results?
+
+> I like option 1 
+
+● Update(src/similarity.rs)
+  ⎿  Updated src/similarity.rs with 39 additions and 6 removals                                                                
+        1    mod pca;
+        2    
+        3    use crate::story_parser::WordContextVector;
+        4 -  use pca::PCA;
+        4    
+        5    pub struct ScoredWordContextVector {
+        6        pub word_context_vector: WordContextVector,
+        7        pub score: f64,
+        8    }
+        9    
+       10 +  fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
+       11 +      if a.len() != b.len() {
+       12 +          panic!("Vectors must have the same length for cosine similarity");
+       13 +      }
+       14 +  
+       15 +      let dot_product: f64 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+       16 +      let magnitude_a: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
+       17 +      let magnitude_b: f64 = b.iter().map(|x| x * x).sum::<f64>().sqrt();
+       18 +  
+       19 +      if magnitude_a == 0.0 || magnitude_b == 0.0 {
+       20 +          return 0.0;
+       21 +      }
+       22 +  
+       23 +      dot_product / (magnitude_a * magnitude_b)
+       24 +  }
+       25 +  
+       26    pub fn compute_similarity_gradient(word_context_vectors: Vec<WordContextVector>) -> Vec<ScoredWordContextVector> {
+       27 -      println!("Computing similarity gradient using PCA...");
+       27 +      println!("Computing similarity gradient using cosine similarity to mean...");
+       28    
+       29        if word_context_vectors.is_empty() {
+       30            return Vec::new();
+       31        }
+       32    
+       33 -      // Extract all encodings for PCA
+       33 +      // Extract all encodings
+       34        let encodings: Vec<Vec<f64>> = word_context_vectors
+       35            .iter()
+       36            .map(|wcv| wcv.encoding.clone())
+       37            .collect();
+       38    
+       39 -      let mut pca = PCA::new();
+       40 -      let scores = pca.fit_transform(&encodings);
+       39 +      let n_samples = encodings.len();
+       40 +      let n_features = encodings[0].len();
+       41    
+       42 +      // Compute mean vector
+       43 +      let mut mean_vector = vec![0.0; n_features];
+       44 +      for encoding in &encodings {
+       45 +          for (i, &value) in encoding.iter().enumerate() {
+       46 +              mean_vector[i] += value;
+       47 +          }
+       48 +      }
+       49 +      for value in &mut mean_vector {
+       50 +          *value /= n_samples as f64;
+       51 +      }
+       52 +  
+       53 +      // Compute cosine similarity of each vector to the mean
+       54 +      let scores: Vec<f64> = encodings
+       55 +          .iter()
+       56 +          .map(|encoding| cosine_similarity(encoding, &mean_vector))
+       57 +          .collect();
+       58 +  
+       59        let mut scored_vectors: Vec<ScoredWordContextVector> = word_context_vectors
+       60            .into_iter()
+       61            .zip(scores)
+     ...
+       33            })
+       34            .collect();
+       35    
+       36 -      scored_vectors.sort_by(|a, b| a.score.partial_cmp(&b.score).unwrap());
+       36 +      // Sort by similarity score (descending - highest similarity first)
+       37 +      scored_vectors.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+       38    
+       39        scored_vectors
+       40    }
+       41   \ No newline at end of file
+
+● Perfect! I've replaced the PCA approach with cosine similarity to the mean vector. Here's what changed:
+
+  What this does:
+
+  1. Computes the mean embedding across all contexts where "apple" appears
+  2. Calculates cosine similarity between each individual context and this mean
+  3. Sorts by similarity (descending) - contexts most similar to the "average" meaning appear first
+
+  Expected behavior:
+
+  - High scores (close to 1.0): Contexts using "apple" in the most common/typical way
+  - Lower scores: Contexts using "apple" in unusual or distinct ways (e.g., "Apple Inc." if most uses are about the fruit)
+
+  This should give you much better clustering of similar meanings! The scores will now range from approximately -1 to 1, with values closer to 1 indicating that context is very representative of the typical usage.
+
+  Try running your code again and you should see more meaningful groupings!
+
+> This still doesn't feel right... Story #104: score -> 0.9025270589120374, base text -> about how different this apple orchard was from the gleaming apple headquarters in cupertino she'd visited last
+Story #104: score -> 0.8997861788731918, base text -> . her apple iphone buzzed with a notification from the apple store — her new macbook had arrived. "
+Story #104: score -> 0.8946033065161103, base text -> basket. sarah smiled, thinking about how different this apple orchard was from the gleaming apple headquarters in cupert
+Story #104: score -> 0.8943496167011573, base text -> — her new macbook had arrived. " an apple a day keeps the doctor away, " her grandmother
+Story #104: score -> 0.891475330692386, base text -> her research, she'd discovered references to the apple of discord from greek mythology and how it sparked
+Story #104: score -> 0.8878250650620193, base text -> her thesis explored how new york became " the big apple, " a nickname that puzzled tourists and locals alike
+Story #104: score -> 0.8764322323183086, base text -> a cultural symbol. she took another bite of her apple, savoring the sweet - tart flavor
+Story #104: score -> 0.8756905830657721, base text -> flavor, and returned to writing. sometimes the simplest apple was the best one of all.
+Story #104: score -> 0.8726160923563618, base text -> and happy, reminding sarah of simpler times when an apple was just fruit, not a trillion - dollar company
+Story #104: score -> 0.8587641375183908, base text -> sparked the trojan war. shakespeare had written about the apple of one's eye, that cherished person
+Story #104: score -> 0.855676177115792, base text -> , " her grandmother always said, offering sarah another apple from her basket. sarah smiled, thinking about how
+Story #104: score -> 0.8446740482900701, base text -> sarah sat beneath the apple tree in her grandmother's orchard, biting into
+Story #104: score -> 0.8444762229744057, base text -> ' d watched her niece play a game on the apple tv, bobbing for apples at a virtual halloween
+Story #104: score -> 0.8406280064345019, base text -> or thing. her literature professor had analyzed the symbolic apple in snow white — poison wrapped in beauty. yesterday
+Story #40: score -> 0.8391182805510328, base text -> of a mirror. a branch of flowering crab - apple reached through a window from the courtyard outside. cushions
+Story #104: score -> 0.8373810048341622, base text -> grandmother's orchard, biting into a crisp red apple as she scrolled through her phone. her apple
+Story #104: score -> 0.8245718843200837, base text -> apple as she scrolled through her phone. her apple iphone buzzed with a notification from the apple store — 
+
+● You're right - the results still don't make sense. Contexts with "Apple Inc." (the company) are scoring highest, when they should be clustered separately from the fruit meaning.
+
+  The issue is that similarity to mean doesn't separate clusters - it just finds what's most "average." If your data has multiple distinct meanings mixed together, the mean is a blend of all meanings, which isn't useful.
+
+  What you really need is to separate different meanings from each other. Let me implement a better approach that identifies distinct clusters:
+
+● Update(src/similarity.rs)
+  ⎿  Updated src/similarity.rs with 97 additions and 17 removals                                                               
+        5    pub struct ScoredWordContextVector {
+        6        pub word_context_vector: WordContextVector,
+        7        pub score: f64,
+        8 +      pub cluster_id: usize,
+        9    }
+       10    
+       11    fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
+     ...
+       23        dot_product / (magnitude_a * magnitude_b)
+       24    }
+       25    
+       26 +  fn compute_centroid(encodings: &[Vec<f64>], indices: &[usize]) -> Vec<f64> {
+       27 +      if indices.is_empty() {
+       28 +          panic!("Cannot compute centroid of empty cluster");
+       29 +      }
+       30 +  
+       31 +      let n_features = encodings[0].len();
+       32 +      let mut centroid = vec![0.0; n_features];
+       33 +  
+       34 +      for &idx in indices {
+       35 +          for (i, &value) in encodings[idx].iter().enumerate() {
+       36 +              centroid[i] += value;
+       37 +          }
+       38 +      }
+       39 +  
+       40 +      for value in &mut centroid {
+       41 +          *value /= indices.len() as f64;
+       42 +      }
+       43 +  
+       44 +      centroid
+       45 +  }
+       46 +  
+       47    pub fn compute_similarity_gradient(word_context_vectors: Vec<WordContextVector>) -> Vec<ScoredWordContextVector> {
+       48 -      println!("Computing similarity gradient using cosine similarity to mean...");
+       48 +      println!("Computing similarity gradient using k-means clustering...");
+       49    
+       50        if word_context_vectors.is_empty() {
+       51            return Vec::new();
+     ...
+        37            .collect();
+        38    
+        39        let n_samples = encodings.len();
+        40 -      let n_features = encodings[0].len();
+        40 +      let k = 3.min(n_samples); // Use 3 clusters or fewer if we don't have enough samples
+        41    
+        42 -      // Compute mean vector
+        43 -      let mut mean_vector = vec![0.0; n_features];
+        44 -      for encoding in &encodings {
+        45 -          for (i, &value) in encoding.iter().enumerate() {
+        46 -              mean_vector[i] += value;
+        42 +      println!("Running k-means with k={} clusters...", k);
+        43 +  
+        44 +      // Initialize centroids by picking k random samples
+        45 +      let mut centroids: Vec<Vec<f64>> = Vec::new();
+        46 +      let step = n_samples / k;
+        47 +      for i in 0..k {
+        48 +          centroids.push(encodings[i * step].clone());
+        49 +      }
+        50 +  
+        51 +      let mut assignments = vec![0; n_samples];
+        52 +  
+        53 +      // Run k-means for 20 iterations
+        54 +      for iteration in 0..20 {
+        55 +          // Assignment step: assign each point to nearest centroid
+        56 +          let mut changed = false;
+        57 +          for i in 0..n_samples {
+        58 +              let mut best_cluster = 0;
+        59 +              let mut best_similarity = cosine_similarity(&encodings[i], &centroids[0]);
+        60 +  
+        61 +              for j in 1..k {
+        62 +                  let similarity = cosine_similarity(&encodings[i], &centroids[j]);
+        63 +                  if similarity > best_similarity {
+        64 +                      best_similarity = similarity;
+        65 +                      best_cluster = j;
+        66 +                  }
+        67 +              }
+        68 +  
+        69 +              if assignments[i] != best_cluster {
+        70 +                  assignments[i] = best_cluster;
+        71 +                  changed = true;
+        72 +              }
+        73            }
+        74 +  
+        75 +          if !changed && iteration > 0 {
+        76 +              println!("K-means converged at iteration {}", iteration);
+        77 +              break;
+        78 +          }
+        79 +  
+        80 +          // Update step: recompute centroids
+        81 +          for j in 0..k {
+        82 +              let cluster_indices: Vec<usize> = assignments
+        83 +                  .iter()
+        84 +                  .enumerate()
+        85 +                  .filter(|(_, &cluster)| cluster == j)
+        86 +                  .map(|(idx, _)| idx)
+        87 +                  .collect();
+        88 +  
+        89 +              if !cluster_indices.is_empty() {
+        90 +                  centroids[j] = compute_centroid(&encodings, &cluster_indices);
+        91 +              }
+        92 +          }
+        93        }
+        94 -      for value in &mut mean_vector {
+        95 -          *value /= n_samples as f64;
+        96 -      }
+        94    
+        95 -      // Compute cosine similarity of each vector to the mean
+        95 +      // Compute similarity to assigned cluster centroid for each point
+        96        let scores: Vec<f64> = encodings
+        97            .iter()
+        98 -          .map(|encoding| cosine_similarity(encoding, &mean_vector))
+        98 +          .enumerate()
+        99 +          .map(|(i, encoding)| {
+       100 +              let cluster = assignments[i];
+       101 +              cosine_similarity(encoding, &centroids[cluster])
+       102 +          })
+       103            .collect();
+       104    
+       105        let mut scored_vectors: Vec<ScoredWordContextVector> = word_context_vectors
+       106            .into_iter()
+       107 -          .zip(scores)
+       108 -          .map(|(wcv, score)| ScoredWordContextVector {
+       107 +          .enumerate()
+       108 +          .map(|(i, wcv)| ScoredWordContextVector {
+       109                word_context_vector: wcv,
+       110 -              score,
+       110 +              score: scores[i],
+       111 +              cluster_id: assignments[i],
+       112            })
+       113            .collect();
+       114    
+       115 -      // Sort by similarity score (descending - highest similarity first)
+       116 -      scored_vectors.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+       115 +      // Sort by cluster first, then by similarity within cluster (descending)
+       116 +      scored_vectors.sort_by(|a, b| {
+       117 +          match a.cluster_id.cmp(&b.cluster_id) {
+       118 +              std::cmp::Ordering::Equal => b.score.partial_cmp(&a.score).unwrap(),
+       119 +              other => other,
+       120 +          }
+       121 +      });
+       122    
+       123 +      // Print cluster sizes
+       124 +      for cluster_id in 0..k {
+       125 +          let cluster_size = scored_vectors.iter().filter(|v| v.cluster_id == cluster_id).count();
+       126 +          println!("Cluster {}: {} instances", cluster_id, cluster_size);
+       127 +      }
+       128 +  
+       129        scored_vectors
+       130    }
+       131   \ No newline at end of file
+
+● Now we need to update your main.rs to display the cluster information:
+
+● Update(src/main.rs)
+  ⎿  Updated src/main.rs with 2 additions and 1 removal                            
+       12    
+       13        for i in 0..scored.len() {
+       14            println!(
+       15 -              "Story #{}: score -> {}, base text -> {}",
+       15 +              "Cluster {} | Story #{}: score -> {:.4}, base text -> {}",
+       16 +              scored[i].cluster_id,
+       17                scored[i].word_context_vector.from_story_id,
+       18                scored[i].score,
+       19                scored[i].word_context_vector.from_base_text
+
+● Perfect! I've implemented k-means clustering which will:
+
+  1. Automatically separate different meanings into 3 clusters (e.g., fruit, company, idioms)
+  2. Group similar contexts together within each cluster
+  3. Score each context by how representative it is of its cluster
+
+  Now the output will show:
+  - cluster_id: Which semantic cluster this belongs to (0, 1, or 2)
+  - Results are sorted by cluster, then by score within each cluster
+  - Each cluster should contain contexts with similar meanings
+
+  Try running it now! You should see distinct clusters like:
+  - Cluster 0: "Apple Inc." contexts (iPhone, MacBook, headquarters)
+  - Cluster 1: Fruit contexts (eating, orchard, flavor)
+  - Cluster 2: Idiomatic/metaphorical uses ("apple of one's eye", "Big Apple")
+
+  The k-means algorithm will automatically discover these groupings based on the contextual embeddings!
+
+> Compiling eas-final v0.1.0 (/home/jon/rust/eas-final)
+error: reference patterns may only be written when the default binding mode is `move`
+   --> src/similarity.rs:107:30
+    |
+107 |                 .filter(|(_, &cluster)| cluster == j)
+    |                              ^ reference pattern not allowed under `ref` default binding mode
+    |
+    = note: for more information, see <https://doc.rust-lang.org/nightly/edition-guide/rust-2024/match-ergonomics.html>
+note: matching on a reference type with a non-reference pattern changes the default binding mode
+   --> src/similarity.rs:107:26
+    |
+107 |                 .filter(|(_, &cluster)| cluster == j)
+    |                          ^^^^^^^^^^^^^ this matches on type `&_`
+help: make the implied reference pattern explicit
+    |
+107 |                 .filter(|&(_, &cluster)| cluster == j)
+    |                          +
+
+error: could not compile `eas-final` (bin "eas-final") due to 1 previous error
+jon@pizza:~/rust/eas-final$ 
+
+● Update(src/similarity.rs)
+  ⎿  Updated src/similarity.rs with 1 addition and 1 removal           
+       104                let cluster_indices: Vec<usize> = assignments
+       105                    .iter()
+       106                    .enumerate()
+       107 -                  .filter(|(_, &cluster)| cluster == j)
+       107 +                  .filter(|(_, cluster)| **cluster == j)
+       108                    .map(|(idx, _)| idx)
+       109                    .collect();
+       110    
+
+● Fixed! The issue was with the pattern matching syntax in the Rust 2024 edition. Try compiling again now.
